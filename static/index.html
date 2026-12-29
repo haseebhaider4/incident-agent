@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incident Agent</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#d5dade, #39424a); --soft: light-dark(#f3f5f6, #20272d);
+          --accent: light-dark(#0b6b57, #57c9ad); --muted: light-dark(#58636c, #9ba7b0); }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 960px; margin: 0 auto; padding: 32px 20px;
+         background: light-dark(#fff, #161b20); color: light-dark(#1a2127, #e6eaed); }
+  h1 { margin: 0; font-size: 26px; } h2 { font-size: 18px; margin: 0 0 4px; } h3 { font-size: 14px; margin: 20px 0 4px; }
+  p { margin: 4px 0; } .muted { color: var(--muted); }
+  main { display: grid; grid-template-columns: 300px 1fr; gap: 28px; margin-top: 28px; }
+  @media (max-width: 720px) { main { grid-template-columns: 1fr; } }
+  button { font: inherit; cursor: pointer; border: 1px solid var(--line); border-radius: 6px; background: none; color: inherit; padding: 9px 14px; }
+  button:hover { border-color: var(--accent); } button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .5; cursor: wait; }
+  #alerts button { display: block; width: 100%; text-align: left; margin-bottom: 8px; }
+  #alerts small { display: block; color: var(--muted); }
+  .primary { background: var(--accent); border-color: var(--accent); color: light-dark(#fff, #10201c); }
+  #result { min-width: 0; } ol, ul { margin: 0; padding-left: 22px; }
+  li { overflow-wrap: anywhere; }
+  .box { background: var(--soft); border-radius: 6px; padding: 14px 16px; margin-top: 20px; }
+  .row { display: flex; gap: 8px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<h1>Incident Agent</h1>
+<p class="muted">Pick an alert. The agent investigates and proposes a fix. You decide. Brain: <span id="brain">…</span></p>
+<main>
+  <section id="alerts" aria-label="Alerts"></section>
+  <section id="result" aria-live="polite"><p class="muted">No alert selected yet.</p></section>
+</main>
+<script>
+const result = document.getElementById("result"), alerts = document.getElementById("alerts");
+function el(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function list(tag, items) { const l = el(tag); l.append(...items.map(i => el("li", i))); return l; }
+async function call(url, body) {
+  const r = await fetch(url, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await r.json();
+  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Request failed");
+  return data;
+}
+async function run(url, body) {
+  document.querySelectorAll("button").forEach(b => b.disabled = true);
+  if (url === "/incidents") result.replaceChildren(el("p", "Investigating…", "muted"));
+  try { show(await call(url, body)); }
+  catch (e) { result.replaceChildren(el("p", "Error: " + e.message)); }
+  document.querySelectorAll("button").forEach(b => b.disabled = false);
+}
+function show(i) {
+  result.replaceChildren(el("h2", i.alert.title), el("p", `${i.alert.service}, severity ${i.triage.severity}`, "muted"));
+  if (i.diagnosis) {
+    result.append(el("h3", "Root cause"), el("p", i.diagnosis.root_cause));
+    if (i.diagnosis.evidence.length) result.append(el("h3", "Evidence"), list("ul", i.diagnosis.evidence));
+  }
+  const box = el("div", "", "box");
+  if (i.status === "waiting_for_approval") {
+    const yes = el("button", "Approve fix", "primary"), no = el("button", "Reject"), row = el("div", "", "row");
+    yes.onclick = () => run(`/incidents/${i.id}/decision`, { approved: true });
+    no.onclick = () => run(`/incidents/${i.id}/decision`, { approved: false });
+    row.append(yes, no);
+    box.append(el("strong", "Proposed fix: " + i.diagnosis.action), el("p", `Confidence: ${i.diagnosis.confidence}`, "muted"), row);
+  } else box.append(el("strong", i.outcome));
+  result.append(box, el("h3", "What the agent did"), list("ol", i.steps));
+}
+call("/healthz").then(h => document.getElementById("brain").textContent = h.brain);
+call("/scenarios").then(all => all.forEach(s => {
+  const b = el("button", s.alert.title); b.append(el("small", s.alert.service));
+  b.onclick = () => run("/incidents", s.alert); alerts.append(b);
+}));
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "Alert to Incident Agent",
+  "nodes": [
+    {"id": "1", "name": "Alert webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [0, 0], "webhookId": "incident-alert",
+     "parameters": {"httpMethod": "POST", "path": "alert", "responseMode": "lastNode", "options": {}}},
+    {"id": "2", "name": "Ask Incident Agent", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [260, 0],
+     "parameters": {"method": "POST", "url": "http://host.docker.internal:8000/incidents", "sendBody": true, "specifyBody": "json", "jsonBody": "={{ JSON.stringify($json.body) }}", "options": {"timeout": 300000}}}
+  ],
+  "connections": {"Alert webhook": {"main": [[{"node": "Ask Incident Agent", "type": "main", "index": 0}]]}},
+  "settings": {"executionOrder": "v1"}
+}
